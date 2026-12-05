@@ -1,0 +1,2 @@
+# Thư viện cho producers, ví dụ: websockets / aiohttp, confluent-kafka, pyyaml, python-dotenv, orjson.
+# Pin version để build lại được giống nhau.

@@ -1,0 +1,1 @@
+-- View/MV spread_live: so giá giữa các sàn theo phút từ ohlcv_1m_live (chỉ cùng quote).

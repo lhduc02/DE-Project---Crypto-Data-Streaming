@@ -1,0 +1,2 @@
+-- Bảng ENGINE = Kafka đọc các topic raw.* (kafka_broker_list='kafka:9092', format JSONEachRow,
+-- kafka_group_name riêng cho ClickHouse). Bảng Kafka không lưu dữ liệu, chỉ là 'ống' để MV đọc.

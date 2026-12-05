@@ -1,0 +1,6 @@
+-- DDL bảng gold:
+-- - gold.ohlcv_1m(exchange, base, quote, minute, open, high, low, close, volume, quote_volume, trade_count)
+-- - gold.vwap_1h(exchange, base, quote, hour, vwap, volume)
+-- - gold.cross_exchange_spread_1m(base, quote, minute, exchange_a, exchange_b, price_a, price_b, spread, spread_bps)
+-- - gold.volatility_1d(exchange, base, quote, day, stddev_log_return, ...)
+-- - gold.dim_coin(coin_id, base, name, market_cap_rank, ..., valid_from, valid_to, is_current)  -- SCD2

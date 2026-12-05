@@ -1,0 +1,2 @@
+-- Tạo namespace trong catalog Nessie: bronze, silver, gold.
+-- Chạy bằng Spark SQL (hoặc engine khác ghi được Iceberg) trước khi chạy job.

@@ -1,0 +1,3 @@
+-- AggregatingMergeTree ohlcv_1m_live + MV từ trades_live:
+-- argMinState/argMaxState(price, event_ts) cho open/close, min/max, sumState(qty), countState().
+-- Khi query dùng *Merge (argMinMerge...) và GROUP BY.

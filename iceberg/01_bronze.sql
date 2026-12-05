@@ -1,0 +1,5 @@
+-- DDL bảng bronze:
+-- - bronze.trades_raw(exchange, symbol, event_ts, ingest_ts, payload STRING, kafka_topic, kafka_partition, kafka_offset)
+--   PARTITIONED BY (days(ingest_ts), exchange)
+-- - bronze.coingecko_raw(...) tương tự
+-- Table properties: format-version=2, write.target-file-size-bytes, write.parquet.compression-codec=zstd.

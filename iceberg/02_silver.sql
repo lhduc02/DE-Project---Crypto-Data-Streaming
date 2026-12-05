@@ -1,0 +1,5 @@
+-- DDL bảng silver:
+-- - silver.trades(exchange, symbol, base, quote, trade_id, price DECIMAL(38,18), qty DECIMAL(38,18), side, event_ts, ingest_ts)
+--   PARTITIONED BY (days(event_ts), exchange); sort order (base, event_ts)
+-- - silver.trades_rejected(exchange, raw_payload, error, ingest_ts)
+-- - silver.coin_snapshot(coin_id, base, name, market_cap, supply..., snapshot_ts)

@@ -1,0 +1,3 @@
+# Thư viện Python cho Spark job (được cài vào image crypto-spark khi build infra/spark).
+# KHÔNG thêm pyspark — image đã có sẵn Spark 4.1.4. Ví dụ: pyyaml
+# Sửa file này xong: cd infra && docker compose --project-directory spark --env-file .env build

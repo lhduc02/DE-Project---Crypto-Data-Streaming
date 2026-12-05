@@ -1,0 +1,3 @@
+-- Database nessie (DataLakeCatalog) đã được tạo bởi infra/clickhouse/init.sql.
+-- File này chứa các VIEW tiện dụng cho Superset trỏ vào bảng Iceberg gold, ví dụ:
+-- CREATE VIEW analytics.ohlcv_1m AS SELECT * FROM nessie.`gold.ohlcv_1m`.

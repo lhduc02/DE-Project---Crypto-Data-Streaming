@@ -1,0 +1,3 @@
+# Thư viện cho batch jobs (cài vào cùng image crypto-spark). KHÔNG thêm pyspark.
+# Ví dụ: pyyaml, requests (gọi Nessie REST API /api/v2 cho WAP)
+# Sửa file này xong: cd infra && docker compose --project-directory spark --env-file .env build

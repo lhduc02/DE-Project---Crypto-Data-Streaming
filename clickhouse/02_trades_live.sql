@@ -1,0 +1,3 @@
+-- Bảng MergeTree trades_live (schema giống silver.trades) + TTL event_ts + INTERVAL 3 DAY.
+-- Materialized View: Kafka source -> parse JSON payload theo từng sàn (JSONExtract*) -> trades_live.
+-- ORDER BY (base, quote, exchange, event_ts).
