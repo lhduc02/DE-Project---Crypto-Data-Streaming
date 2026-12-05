@@ -14,6 +14,8 @@ Bài toán chính:
 
 ## Kiến trúc
 
+Sơ đồ chi tiết (draw.io, 5 trang: Architecture · Data flow · WAP · Deployment · Airflow DAGs): [docs/architecture.drawio](docs/architecture.drawio)
+
 ```
  Binance WS ─┐
  Coinbase WS ├─► Producers (Python) ─► Kafka ──┬─► [HOT]  ClickHouse (Kafka engine + MV) ─────────────┐
@@ -38,13 +40,13 @@ Bài toán chính:
 | | CoinGecko REST | Thông tin coin, market cap (dữ liệu dimension) | — |
 | Thu thập | Python (`websockets`/`aiohttp`, `confluent-kafka`) | Producer: đọc WS, bọc envelope, đẩy vào Kafka | tự code |
 | Message broker | **Apache Kafka 4.3** (KRaft) + Kafka UI | Buffer, tách producer khỏi consumer, cho phép replay | ✅ `infra/kafka` |
-| Xử lý stream | **Apache Spark Structured Streaming** | Kafka → Iceberg bronze/silver, exactly-once qua checkpoint | chưa có trong infra |
+| Xử lý stream | **Apache Spark Structured Streaming** | Kafka → Iceberg bronze/silver, exactly-once qua checkpoint | ✅ `infra/spark` (Spark 4.1.4) |
 | Table format | **Apache Iceberg** | Bảng ACID trên object storage, time travel, schema evolution | — |
 | Catalog | **Project Nessie 0.110** (+ Postgres) | Iceberg REST catalog, branch/commit kiểu git | ✅ `infra/nessie` |
 | Object storage | **MinIO** | S3-compatible, chứa file Parquet + metadata Iceberg | ✅ `infra/minio` |
 | Query / OLAP | **ClickHouse 26.8 LTS** | Hot path (đọc Kafka) + đọc Iceberg qua Nessie (`DataLakeCatalog`) | ✅ `infra/clickhouse` |
 | BI | **Apache Superset 6.1** | Dashboard live và lịch sử | ✅ `infra/superset` |
-| Orchestration | Airflow (hoặc Dagster) | Job batch: gold, compaction, backfill, CoinGecko | chưa có trong infra |
+| Orchestration | **Apache Airflow** | Job batch: gold, compaction, backfill | ✅ `infra/airflow` (Airflow 3.4.0) |
 | Hạ tầng | Docker Compose, network `lakehouse` | Chạy toàn bộ stack local | ✅ `infra/lakehouse.sh` |
 
 Hướng dẫn chạy hạ tầng: xem [infra/README.md](infra/README.md).
@@ -156,20 +158,50 @@ Dashboard gợi ý: giá và nến live, spread giữa các sàn, top khối lư
 
 ---
 
-## Cấu trúc thư mục (dự kiến)
+## Cấu trúc thư mục
+
+Các file code hiện mới là **khung**: mỗi file chỉ có comment mô tả nhiệm vụ của nó, chưa có code.
 
 ```
 .
-├── infra/          # Docker Compose cho toàn bộ hạ tầng (đã có)
-├── producers/      # Producer WebSocket/REST → Kafka
-├── streaming/      # Spark Structured Streaming jobs (bronze, silver)
-├── batch/          # Spark batch jobs (gold, compaction, backfill)
-├── clickhouse/     # DDL: Kafka engine, MV, bảng live
-├── dags/           # Airflow DAGs
-├── dashboards/     # Export dashboard Superset
+├── infra/                    # Docker Compose hạ tầng (MinIO, Nessie, Kafka, ClickHouse, Superset) — chạy bằng lakehouse.sh
+│   ├── spark/                #   Spark master + worker, submit.sh (chạy job từ streaming/ và batch/)
+│   └── airflow/              #   Airflow 3 (LocalExecutor), đọc dags/
+├── config/
+│   ├── symbols.yaml          # Danh sách symbol + bảng chuẩn hoá (exchange, symbol) -> (base, quote)
+│   └── settings.example.env  # Mẫu biến môi trường cho code pipeline
+├── producers/                # Bước 1: WebSocket/REST -> Kafka raw.*
+│   ├── common/               #   config, envelope, kafka_client, ws_client (reconnect), gap_detector, metrics
+│   ├── binance_trade.py      #   -> raw.binance.trade
+│   ├── coinbase_trade.py     #   -> raw.coinbase.trade
+│   ├── kraken_trade.py       #   -> raw.kraken.trade
+│   ├── coingecko_markets.py  #   -> raw.coingecko.markets (chỉ lấy dimension)
+│   └── run_all.py            #   entry point
+├── clickhouse/               # Bước 3 + 8: DDL luồng nóng (Kafka engine, MV trades_live, ohlcv_1m_live, spread_live) + view Iceberg
+├── iceberg/                  # DDL namespace + bảng bronze / silver / gold
+├── streaming/                # Bước 4–5: Spark Structured Streaming
+│   ├── common/               #   spark_session (Iceberg+Nessie+MinIO), schemas, symbols
+│   ├── parsers/              #   mỗi sàn 1 parser: payload gốc -> schema silver chung (nơi duy nhất xử lý lệch cấu trúc)
+│   ├── bronze_ingest.py      #   Kafka -> bronze.trades_raw
+│   ├── silver_trades.py      #   bronze -> silver.trades (parse, chuẩn hoá, MERGE khử trùng lặp)
+│   └── silver_dim_coin.py    #   bronze.coingecko_raw -> silver.coin_snapshot
+├── batch/                    # Bước 6–7: Spark batch, do Airflow gọi
+│   ├── gold/                 #   ohlcv_1m, vwap_1h, cross_exchange_spread_1m, volatility_1d, dim_coin (SCD2)
+│   ├── quality/              #   rule kiểm tra chất lượng dữ liệu (bước Audit)
+│   ├── wap/                  #   Write-Audit-Publish bằng branch Nessie
+│   ├── maintenance/          #   compaction, dọn snapshot (Nessie GC)
+│   └── backfill/             #   lấy bù dữ liệu thiếu qua REST
+├── dags/                     # Airflow DAG: gold, maintenance, backfill, dim_coin
+├── docs/                     # architecture.drawio — sơ đồ kiến trúc
+├── dashboards/               # Export dashboard Superset
+├── tests/                    # Unit test: parsers, envelope, gap_detector, quality checks
 ├── README.md
-└── KNOWLEDGE.md    # Ghi chú các vấn đề và bug đã gặp
+└── KNOWLEDGE.md              # Ghi chú các vấn đề và bug đã gặp
 ```
+
+**Thứ tự code gợi ý (giai đoạn 1):** `config/symbols.yaml` → `producers/common/*` → `producers/binance_trade.py`
+(kiểm tra trên Kafka UI) → `iceberg/00–02` → `streaming/common/spark_session.py` → `streaming/bronze_ingest.py`
+→ `streaming/parsers/binance.py` + `tests/test_parsers.py` → `streaming/silver_trades.py` → `batch/gold/ohlcv_1m.py` → Superset.
 
 ## Ghi chú
 

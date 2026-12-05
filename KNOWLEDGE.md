@@ -154,3 +154,38 @@ Ghi lại các vấn đề gặp phải khi dựng dự án, nguyên nhân và c
 ### 19. Giá và khối lượng không lưu bằng float
 - **Nguyên nhân:** Sàn gửi giá dạng chuỗi (`"97321.45000000"`). Float bị sai số làm tròn (`0.1 + 0.2 != 0.3`), nên cộng dồn khối lượng hay tính VWAP sẽ bị lệch.
 - **Cách xử lý:** Dùng kiểu `DECIMAL(p, s)` ở silver/gold. Thời gian lưu theo **UTC**, chỉ đổi sang giờ VN khi hiển thị.
+
+---
+
+## Spark & Airflow
+
+### 20. `DROP TABLE ... PURGE` bị chặn: `Cannot purge table: GC is disabled`
+- **Nguyên nhân:** Nessie tự đặt `gc.enabled=false` cho bảng Iceberg. Một file dữ liệu có thể đang được **branch khác** tham chiếu: xoá file khi drop bảng trên `main` có thể làm hỏng bảng đó trên branch `etl_x`. Iceberg thuần không biết có branch, còn Nessie thì có.
+- **Cách xử lý:** Dùng `DROP TABLE` không có `PURGE`. Bảng biến mất khỏi catalog, file vẫn còn trên MinIO. Việc dọn file mồ côi do **Nessie GC** đảm nhận, vì nó xét được mọi branch. Cũng vì lý do này mà đừng gọi `expire_snapshots`/`remove_orphan_files` một cách mù quáng với bảng do Nessie quản lý.
+
+### 21. Chọn version Spark theo các connector, không theo bản mới nhất
+- **Nguyên nhân:** Spark mới nhất là 4.3.0, nhưng `iceberg-spark-runtime` lúc này chỉ có bản cho Spark **4.0 và 4.1**. Jar Iceberg build cho Spark khác version sẽ lỗi ClassNotFound hoặc NoSuchMethod khi chạy. Kafka connector (`spark-sql-kafka-0-10`) cũng phải **đúng version Spark**, và mọi jar phải cùng bản **Scala** (`_2.13`).
+- **Cách xử lý:** Chọn bộ khớp nhau: Spark **4.1.4** + `iceberg-spark-runtime-4.1_2.13:1.12.0` + `spark-sql-kafka-0-10_2.13:4.1.4` + `nessie-spark-extensions-4.1_2.13:0.110.1`. Xem version có trên Maven: `https://repo1.maven.org/maven2/<group>/<artifact>/maven-metadata.xml`.
+
+### 22. Tải sẵn jar lúc build image thay vì `--packages` lúc chạy
+- **Nguyên nhân:** `--packages` khiến **mỗi lần submit** Spark đều resolve và tải jar từ Maven qua Ivy: chậm, cần internet, và có thể ra version khác nhau giữa các lần.
+- **Cách xử lý:** Trong Dockerfile, chạy một `spark-submit --packages ... noop.py` để Ivy tải jar **cùng dependency**, rồi copy vào `/opt/spark/jars`. Image tự chứa đủ jar, job khởi động nhanh và lần nào cũng như nhau.
+
+### 23. Spark driver ở đâu? Executor phải gọi ngược về được driver
+- **Nguyên nhân:** Ở client mode, driver chạy ở nơi gọi `spark-submit`, còn executor (trên worker) phải **kết nối ngược về driver**. Nếu driver nằm ở máy host hay một container khác network, hoặc hostname của container là ID ngẫu nhiên, executor sẽ không gọi được, và job treo mãi.
+- **Cách xử lý:** Submit **bên trong** container `spark-master` (`docker exec spark-master spark-submit ...`), đặt `hostname: spark-master`, và để mọi container cùng network `lakehouse`. Airflow cũng submit bằng `docker exec`, nên không cần cài Java/Spark vào image Airflow. Cách này còn tránh được lỗi **lệch version Python giữa driver và executor**: PySpark bắt buộc hai bên cùng minor version (Spark image dùng Python 3.10, Airflow image dùng 3.13).
+
+### 24. Airflow gọi `docker` cần quyền vào docker socket
+- **Nguyên nhân:** Mount `/var/run/docker.sock` vào container vẫn chưa đủ. File socket thuộc group `docker` (GID 999 trên máy này), còn user `airflow` (uid 50000) không nằm trong group đó, nên báo `permission denied`.
+- **Cách xử lý:** `group_add: ["${DOCKER_GID}"]` với `DOCKER_GID=$(stat -c %g /var/run/docker.sock)`. ⚠️ Ai vào được docker socket thì coi như có **quyền root trên host**, nên cách này chỉ dùng cho môi trường local.
+
+### 25. Trùng port giao diện web: nhiều tool cùng mặc định 8080
+- **Nguyên nhân:** Kafka UI, Spark Master UI và Airflow api-server **đều mặc định port 8080**.
+- **Cách xử lý:** Giữ 8080 bên trong container và chỉ đổi port phía host: Kafka UI `8080`, Spark Master `8090`, Spark Worker `8091`, Airflow `8085`. Xem lại mục 3.
+
+### 26. Tắt/bật máy: cái gì tự chạy lại, cái gì không
+- **Nguyên nhân:** Docker service được bật cùng hệ điều hành (`systemctl is-enabled docker` → `enabled`), và container có `restart: unless-stopped` sẽ được Docker tự bật lại. Tuy nhiên:
+  - Khi khởi động lại, Docker **không theo thứ tự `depends_on`**. Ví dụ Nessie có thể lên trước Postgres của nó, crash, rồi được restart lại vài lần cho tới khi Postgres sẵn sàng.
+  - Job Spark chạy bằng `docker exec` (`./spark/submit.sh -d ...`) chỉ là **một process bên trong container**. Container được restart nhưng job thì **không tự chạy lại**.
+  - Container đã `docker stop` (hoặc `lakehouse.sh down`) **sẽ không** tự lên, vì `unless-stopped` tôn trọng việc bạn đã dừng nó.
+- **Cách xử lý:** Sau khi bật máy, chờ 1–2 phút rồi kiểm tra bằng `./lakehouse.sh status`. Nếu thiếu container thì chạy `./lakehouse.sh up` (chạy lại nhiều lần cũng không sao). Job streaming phải submit lại; nhờ checkpoint, job sẽ đọc tiếp từ offset cũ, không mất và không trùng dữ liệu. Sau này nên để Airflow hoặc một service riêng tự khởi động job streaming.
