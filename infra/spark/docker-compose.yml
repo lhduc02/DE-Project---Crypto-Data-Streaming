@@ -1,0 +1,62 @@
+# Spark standalone: 1 master + 1 worker. Code pipeline mount vào /opt/pipeline.
+# Submit job:  ./spark/submit.sh streaming/bronze_ingest.py
+x-spark-common: &spark-common
+  build:
+    context: ../..
+    dockerfile: infra/spark/Dockerfile
+  image: crypto-spark:4.1.4
+  environment: &spark-env
+    TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-adminuser}
+    AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-supersecretpassword}
+    AWS_REGION: ${MINIO_REGION:-us-east-1}
+    KAFKA_BOOTSTRAP: kafka:9092
+  volumes:
+    - ../../streaming:/opt/pipeline/streaming:ro
+    - ../../batch:/opt/pipeline/batch:ro
+    - ../../config:/opt/pipeline/config:ro
+    - ../../iceberg:/opt/pipeline/iceberg:ro
+    - spark_checkpoints:/opt/spark-checkpoints
+    - spark_logs:/opt/spark-logs
+  restart: unless-stopped
+
+services:
+  spark-master:
+    <<: *spark-common
+    container_name: spark-master
+    hostname: spark-master          # executor gọi ngược về driver (chạy trong container này) bằng tên này
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"   # Spark Master UI (8080 trên host là Kafka UI)
+      - "4040-4045:4040-4045"   # UI của từng job đang chạy (driver)
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  spark-worker:
+    <<: *spark-common
+    container_name: spark-worker
+    hostname: spark-worker
+    depends_on:
+      spark-master:
+        condition: service_healthy
+    environment:
+      <<: *spark-env
+      SPARK_WORKER_CORES: ${SPARK_WORKER_CORES:-4}
+      SPARK_WORKER_MEMORY: ${SPARK_WORKER_MEMORY:-6g}
+    command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.worker.Worker",
+              "spark://spark-master:7077", "--webui-port", "8081"]
+    ports:
+      - "8091:8081"   # Spark Worker UI
+
+volumes:
+  spark_checkpoints:
+  spark_logs:
+
+networks:
+  default:
+    name: ${LAKEHOUSE_NETWORK:-lakehouse}
+    external: true
