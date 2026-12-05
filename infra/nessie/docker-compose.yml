@@ -1,0 +1,54 @@
+services:
+  nessie-db:
+    image: postgres:17
+    container_name: nessie_db
+    environment:
+      POSTGRES_DB: nessie
+      POSTGRES_USER: ${NESSIE_DB_USER:-nessie}
+      POSTGRES_PASSWORD: ${NESSIE_DB_PASSWORD:-nessie}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - nessie_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${NESSIE_DB_USER:-nessie} -d nessie"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  nessie:
+    image: ghcr.io/projectnessie/nessie:0.110.1
+    container_name: nessie
+    depends_on:
+      nessie-db:
+        condition: service_healthy
+    ports:
+      - "19120:19120" # Nessie API + Iceberg REST (/iceberg) + Web UI
+    environment:
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      # --- Version store: Postgres (commit log của catalog được lưu bền) ---
+      nessie.version.store.type: JDBC
+      nessie.version.store.persist.jdbc.datasource: postgresql
+      quarkus.datasource.postgresql.jdbc.url: jdbc:postgresql://nessie-db:5432/nessie
+      quarkus.datasource.postgresql.username: ${NESSIE_DB_USER:-nessie}
+      quarkus.datasource.postgresql.password: ${NESSIE_DB_PASSWORD:-nessie}
+      # --- Iceberg REST catalog: warehouse nằm trên MinIO ---
+      nessie.catalog.default-warehouse: warehouse
+      nessie.catalog.warehouses.warehouse.location: s3://${WAREHOUSE_BUCKET:-warehouse}/
+      nessie.catalog.service.s3.default-options.endpoint: http://minio:9000/
+      nessie.catalog.service.s3.default-options.path-style-access: "true"
+      nessie.catalog.service.s3.default-options.region: ${MINIO_REGION:-us-east-1}
+      nessie.catalog.service.s3.default-options.auth-type: STATIC   # client (ClickHouse/StarRocks) dùng key tĩnh, không vend credentials
+      nessie.catalog.service.s3.default-options.access-key: urn:nessie-secret:quarkus:nessie.catalog.secrets.access-key
+      nessie.catalog.secrets.access-key.name: ${MINIO_ROOT_USER:-adminuser}
+      nessie.catalog.secrets.access-key.secret: ${MINIO_ROOT_PASSWORD:-supersecretpassword}
+      nessie.server.authentication.enabled: "false"
+    restart: unless-stopped
+
+volumes:
+  nessie_db:
+
+networks:
+  default:
+    name: ${LAKEHOUSE_NETWORK:-lakehouse}
+    external: true

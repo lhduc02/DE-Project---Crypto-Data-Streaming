@@ -1,0 +1,8 @@
+<!-- Bật mặc định database engine DataLakeCatalog (Iceberg REST/Nessie) cho mọi user dùng profile default -->
+<clickhouse>
+    <profiles>
+        <default>
+            <allow_database_iceberg>1</allow_database_iceberg>
+        </default>
+    </profiles>
+</clickhouse>

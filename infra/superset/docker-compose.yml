@@ -1,0 +1,49 @@
+services:
+  superset-db:
+    image: postgres:17
+    container_name: superset_db
+    environment:
+      POSTGRES_DB: superset
+      POSTGRES_USER: ${SUPERSET_DB_USER:-superset}
+      POSTGRES_PASSWORD: ${SUPERSET_DB_PASSWORD:-superset}
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - superset_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${SUPERSET_DB_USER:-superset} -d superset"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  superset:
+    build: .
+    image: superset-lakehouse:6.1.0
+    container_name: superset
+    depends_on:
+      superset-db:
+        condition: service_healthy
+    environment:
+      TZ: ${TZ:-Asia/Ho_Chi_Minh}
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-change-me-to-a-long-random-string}
+      DATABASE_URL: postgresql+psycopg2://${SUPERSET_DB_USER:-superset}:${SUPERSET_DB_PASSWORD:-superset}@superset-db:5432/superset
+      ADMIN_USERNAME: ${SUPERSET_ADMIN_USERNAME:-superset}
+      ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD:-superset}
+      ADMIN_FIRST_NAME: Superset
+      ADMIN_LAST_NAME: Admin
+      ADMIN_EMAIL: ${SUPERSET_ADMIN_EMAIL:-admin@example.com}
+    ports:
+      - "8088:8088"
+    volumes:
+      - superset_home:/app/superset_home
+      - ./superset_config.py:/app/pythonpath/superset_config.py:ro
+    restart: unless-stopped
+
+volumes:
+  superset_home:
+  superset_db:
+
+networks:
+  default:
+    name: ${LAKEHOUSE_NETWORK:-lakehouse}
+    external: true
