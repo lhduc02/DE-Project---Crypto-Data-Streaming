@@ -1,8 +1,0 @@
-# Danh sách symbol cần thu thập + bảng chuẩn hoá symbol giữa các sàn.
-# Dùng bởi: producers (chọn stream cần subscribe) và streaming/parsers (map symbol -> base/quote).
-# Ví dụ cấu trúc:
-#   binance:  [BTCUSDT, ETHUSDT, ...]            -> base=BTC, quote=USDT
-#   coinbase: [BTC-USD, ETH-USD, ...]            -> base=BTC, quote=USD
-#   kraken:   [BTC/USD, ETH/USD, ...]            -> base=BTC, quote=USD (Kraken có thể dùng XBT thay BTC)
-#   coingecko: map coin_id (bitcoin, ethereum) -> base (BTC, ETH)
-# Lưu ý: USDT != USD -> khi so giá giữa sàn phải cùng quote hoặc quy đổi.

@@ -1,2 +1,8 @@
 # Thư viện cho producers, ví dụ: websockets / aiohttp, confluent-kafka, pyyaml, python-dotenv, orjson.
 # Pin version để build lại được giống nhau.
+
+confluent-kafka==2.16.2
+pyaml==26.7.0
+PyYAML==6.0.4
+requests==2.34.2
+websockets==17.4

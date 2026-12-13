@@ -1,0 +1,43 @@
+services:
+  binance-producer:
+    build: .
+    image: crypto-producer:latest
+    container_name: binance-producer
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - .:/app
+    command: python binance_trade.py
+
+  coinbase-producer:
+    image: crypto-producer:latest
+    container_name: coinbase-producer
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - .:/app
+    command: python coinbase_trade.py
+    depends_on:
+      - binance-producer
+
+  kraken-producer:
+    image: crypto-producer:latest
+    container_name: kraken-producer
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - .:/app
+    command: python kraken_trade.py
+    depends_on:
+      - binance-producer
+
+  coingecko-producer:
+    image: crypto-producer:latest
+    container_name: coingecko-producer
+    restart: unless-stopped
+    network_mode: "host"
+    volumes:
+      - .:/app
+    command: python coingecko_markets.py
+    depends_on:
+      - binance-producer
